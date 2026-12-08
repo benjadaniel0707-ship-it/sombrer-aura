@@ -1,4 +1,4 @@
--- AURA SOMBREROS (FE) - usa tus propios accesorios
+-- AURA SOMBREROS (FE) v2 - usa tus propios accesorios, sin mover tu avatar
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -8,8 +8,8 @@ local lp = Players.LocalPlayer
 local enabled = false
 local speed, radius, height = 2, 6, 0
 local MIN_R, MAX_R = 2, 40
-local items = {}   -- {handle, target, a0, a1, ap, ao, weld = {Part0,Part1,C0,C1,Parent,Name}}
-local conn
+local items = {}   -- {handle, weld = {...}}
+local connA, connB
 
 -- ================= GUI =================
 local playerGui = lp:WaitForChild("PlayerGui")
@@ -78,27 +78,47 @@ status.TextXAlignment = Enum.TextXAlignment.Left
 
 -- ================= LÓGICA FE =================
 local function release()
-    -- Devuelve los accesorios al avatar
-    if conn then conn:Disconnect() conn = nil end
+    if connA then connA:Disconnect() connA = nil end
+    if connB then connB:Disconnect() connB = nil end
     for _, it in ipairs(items) do
         pcall(function()
-            if it.ap then it.ap:Destroy() end
-            if it.ao then it.ao:Destroy() end
-            if it.a0 then it.a0:Destroy() end
-            if it.target then it.target:Destroy() end
             local h = it.handle
-            if h and h.Parent and it.weld and it.weld.Part1 and it.weld.Part1.Parent then
-                local w = Instance.new("Weld")
-                w.Name = it.weld.Name
-                w.Part0 = it.weld.Part0
-                w.Part1 = it.weld.Part1
-                w.C0 = it.weld.C0
-                w.C1 = it.weld.C1
-                w.Parent = h
+            if h and h.Parent then
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+                local w = it.weld
+                if w and w.Part0 and w.Part1 and w.Part1.Parent then
+                    local nw = Instance.new("Weld")
+                    nw.Name = w.Name
+                    nw.Part0 = w.Part0
+                    nw.Part1 = w.Part1
+                    nw.C0 = w.C0
+                    nw.C1 = w.C1
+                    nw.Parent = h
+                end
             end
         end)
     end
     table.clear(items)
+end
+
+local function placeAll()
+    local c = lp.Character
+    local r = c and c:FindFirstChild("HumanoidRootPart")
+    if not r then return end
+    local n = #items
+    if n == 0 then return end
+    local t = tick() * speed
+    for i, it in ipairs(items) do
+        local h = it.handle
+        if h and h.Parent then
+            local a = t + (i - 1) * (math.pi * 2 / n)
+            local pos = r.Position + Vector3.new(math.cos(a) * radius, height + math.sin(t * 2 + i) * 0.5, math.sin(a) * radius)
+            h.AssemblyLinearVelocity = Vector3.zero
+            h.AssemblyAngularVelocity = Vector3.zero
+            h.CFrame = CFrame.new(pos) * CFrame.Angles(0, -a, 0)
+        end
+    end
 end
 
 local function start()
@@ -114,47 +134,27 @@ local function start()
         if acc:IsA("Accessory") then
             local handle = acc:FindFirstChild("Handle")
             if handle then
-                local weld = handle:FindFirstChildWhichIsA("Weld") or handle:FindFirstChildWhichIsA("WeldConstraint")
+                -- Guardar el weld original para poder devolverlo
                 local info
-                if weld and weld:IsA("Weld") then
-                    info = {Name = weld.Name, Part0 = weld.Part0, Part1 = weld.Part1, C0 = weld.C0, C1 = weld.C1}
+                for _, j in ipairs(handle:GetChildren()) do
+                    if j:IsA("Weld") and j.Part0 and j.Part1 then
+                        info = {Name = j.Name, Part0 = j.Part0, Part1 = j.Part1, C0 = j.C0, C1 = j.C1}
+                        break
+                    end
                 end
-                if weld then weld:Destroy() end
+                -- Romper TODA conexión del accesorio con el cuerpo
+                for _, d in ipairs(handle:GetDescendants()) do
+                    if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") then
+                        d:Destroy()
+                    end
+                end
+                pcall(function() handle:BreakJoints() end)
 
                 handle.Massless = true
                 handle.CanCollide = false
-
-                local target = Instance.new("Part")
-                target.Anchored = true
-                target.CanCollide = false
-                target.CanQuery = false
-                target.CanTouch = false
-                target.Transparency = 1
-                target.Size = Vector3.new(0.2, 0.2, 0.2)
-                target.CFrame = handle.CFrame
-                target.Parent = workspace
-
-                local a0 = Instance.new("Attachment", handle)
-                local a1 = Instance.new("Attachment", target)
-
-                local ap = Instance.new("AlignPosition")
-                ap.Attachment0 = a0
-                ap.Attachment1 = a1
-                ap.MaxForce = math.huge
-                ap.MaxVelocity = math.huge
-                ap.Responsiveness = 200
-                ap.RigidityEnabled = false
-                ap.Parent = handle
-
-                local ao = Instance.new("AlignOrientation")
-                ao.Attachment0 = a0
-                ao.Attachment1 = a1
-                ao.MaxTorque = math.huge
-                ao.Responsiveness = 200
-                ao.RigidityEnabled = false
-                ao.Parent = handle
-
-                table.insert(items, {handle = handle, target = target, a0 = a0, a1 = a1, ap = ap, ao = ao, weld = info})
+                handle.CanTouch = false
+                handle.Anchored = false
+                table.insert(items, {handle = handle, weld = info})
             end
         end
     end
@@ -165,18 +165,8 @@ local function start()
     end
 
     status.Text = "✅ " .. #items .. " accesorios en órbita"
-    conn = RunService.RenderStepped:Connect(function()
-        local c = lp.Character
-        local r = c and c:FindFirstChild("HumanoidRootPart")
-        if not r then return end
-        local n = #items
-        local t = tick() * speed
-        for i, it in ipairs(items) do
-            local a = t + (i - 1) * (math.pi * 2 / n)
-            local pos = r.Position + Vector3.new(math.cos(a) * radius, height + math.sin(t * 2 + i) * 0.5, math.sin(a) * radius)
-            it.target.CFrame = CFrame.new(pos) * CFrame.Angles(0, -a, 0)
-        end
-    end)
+    connA = RunService.Stepped:Connect(placeAll)
+    connB = RunService.Heartbeat:Connect(placeAll)
     return true
 end
 
