@@ -1,298 +1,339 @@
--- AURA SOMBREROS (FE) v2 - usa tus propios accesorios, sin mover tu avatar
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
-local lp = Players.LocalPlayer
+local ContentProvider = game:GetService("ContentProvider")
+local plr = Players.LocalPlayer
 
--- Ajustes
-local enabled = false
-local speed, radius, height = 2, 6, 0
-local MIN_R, MAX_R = 2, 40
-local items = {}   -- {handle, weld = {...}}
-local connA, connB
+local POTENCIA = 10000
+local RADIO = 6
+local PUNCH_ID = "rbxassetid://126531727201167"
+
+local PACK = {
+	idle  = "101828715237922",
+	walk  = "102377850283966",
+	run   = "107608822101813",
+	jump  = "90638445294129",
+	fall  = "138086655504367",
+	climb = "118995157306049",
+	swim  = "101968922120766",
+}
+
+local activo = false
+local fighter = false
+local originales = {}
+local punchAnim, punchTrack
+local enCooldown = false
+local contador = 0
+
+local vieja = plr.PlayerGui:FindFirstChild("TouchFlingGui")
+if vieja then vieja:Destroy() end
 
 -- ================= GUI =================
-local playerGui = lp:WaitForChild("PlayerGui")
-local old = playerGui:FindFirstChild("AuraSombreros")
-if old then old:Destroy() end
-
 local gui = Instance.new("ScreenGui")
-gui.Name = "AuraSombreros"
+gui.Name = "TouchFlingGui"
 gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.Parent = playerGui
+gui.Parent = plr.PlayerGui
 
-local FULL_H = 320
-local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.fromOffset(260, FULL_H)
-frame.Position = UDim2.new(0.5, -130, 0.25, 0)
-frame.BackgroundColor3 = Color3.fromRGB(25, 25, 35)
-frame.BorderSizePixel = 0
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
-local stroke = Instance.new("UIStroke", frame)
-stroke.Color = Color3.fromRGB(90, 160, 255)
-stroke.Thickness = 2
+local marco = Instance.new("Frame")
+marco.Size = UDim2.fromOffset(150, 160)
+marco.Position = UDim2.new(0.34, 0, 0.34, 0)
+marco.BackgroundColor3 = Color3.new()
+marco.BorderSizePixel = 2
+marco.BorderColor3 = Color3.new(1, 1, 1)
+marco.Active = true
+marco.Parent = gui
 
-local title = Instance.new("TextLabel", frame)
-title.Size = UDim2.new(1, -70, 0, 32)
-title.Position = UDim2.fromOffset(10, 0)
-title.BackgroundTransparency = 1
-title.Text = "🎩 AURA SOMBREROS"
-title.TextColor3 = Color3.new(1, 1, 1)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 15
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Active = true
+local titulo = Instance.new("TextLabel")
+titulo.Size = UDim2.new(1, 0, 0.2, 0)
+titulo.BackgroundTransparency = 1
+titulo.Font = Enum.Font.SourceSans
+titulo.Text = "Touch Fling"
+titulo.TextColor3 = Color3.new(1, 1, 1)
+titulo.TextScaled = true
+titulo.Parent = marco
 
-local body = Instance.new("Frame", frame)
-body.Size = UDim2.new(1, 0, 1, -32)
-body.Position = UDim2.fromOffset(0, 32)
-body.BackgroundTransparency = 1
+local botonFling = Instance.new("TextButton")
+botonFling.Size = UDim2.new(0.85, 0, 0.2, 0)
+botonFling.Position = UDim2.new(0.075, 0, 0.26, 0)
+botonFling.BackgroundColor3 = Color3.new()
+botonFling.BorderSizePixel = 2
+botonFling.BorderColor3 = Color3.new(1, 1, 1)
+botonFling.Font = Enum.Font.SourceSans
+botonFling.Text = "OFF"
+botonFling.TextColor3 = Color3.new(1, 1, 1)
+botonFling.TextScaled = true
+botonFling.Parent = marco
 
-local function mkBtn(parent, text, pos, size, color)
-    local b = Instance.new("TextButton", parent)
-    b.Text = text
-    b.Position = pos
-    b.Size = size
-    b.BackgroundColor3 = color or Color3.fromRGB(60, 60, 90)
-    b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 14
-    b.BorderSizePixel = 0
-    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
-    return b
+local botonFighter = Instance.new("TextButton")
+botonFighter.Size = UDim2.new(0.85, 0, 0.2, 0)
+botonFighter.Position = UDim2.new(0.075, 0, 0.53, 0)
+botonFighter.BackgroundColor3 = Color3.new()
+botonFighter.BorderSizePixel = 2
+botonFighter.BorderColor3 = Color3.new(1, 1, 1)
+botonFighter.Font = Enum.Font.SourceSans
+botonFighter.Text = "FIGHTER: OFF"
+botonFighter.TextColor3 = Color3.new(1, 1, 1)
+botonFighter.TextScaled = true
+botonFighter.Parent = marco
+
+local estado = Instance.new("TextLabel")
+estado.Size = UDim2.new(1, 0, 0.12, 0)
+estado.Position = UDim2.new(0, 0, 0.88, 0)
+estado.BackgroundTransparency = 1
+estado.Font = Enum.Font.Code
+estado.Text = "cargando..."
+estado.TextColor3 = Color3.fromRGB(255, 200, 60)
+estado.TextScaled = true
+estado.Parent = marco
+
+local function log(t)
+	estado.Text = t
 end
 
-local status = Instance.new("TextLabel", body)
-status.Size = UDim2.new(1, -20, 0, 36)
-status.Position = UDim2.fromOffset(10, 236)
-status.BackgroundTransparency = 1
-status.Text = "Listo. Pulsa AURA: ON"
-status.TextColor3 = Color3.fromRGB(180, 180, 200)
-status.Font = Enum.Font.Gotham
-status.TextSize = 12
-status.TextWrapped = true
-status.TextXAlignment = Enum.TextXAlignment.Left
-
--- ================= LÓGICA FE =================
-local function release()
-    if connA then connA:Disconnect() connA = nil end
-    if connB then connB:Disconnect() connB = nil end
-    for _, it in ipairs(items) do
-        pcall(function()
-            local h = it.handle
-            if h and h.Parent then
-                h.AssemblyLinearVelocity = Vector3.zero
-                h.AssemblyAngularVelocity = Vector3.zero
-                local w = it.weld
-                if w and w.Part0 and w.Part1 and w.Part1.Parent then
-                    local nw = Instance.new("Weld")
-                    nw.Name = w.Name
-                    nw.Part0 = w.Part0
-                    nw.Part1 = w.Part1
-                    nw.C0 = w.C0
-                    nw.C1 = w.C1
-                    nw.Parent = h
-                end
-            end
-        end)
-    end
-    table.clear(items)
-end
-
-local function placeAll()
-    local c = lp.Character
-    local r = c and c:FindFirstChild("HumanoidRootPart")
-    if not r then return end
-    local n = #items
-    if n == 0 then return end
-    local t = tick() * speed
-    for i, it in ipairs(items) do
-        local h = it.handle
-        if h and h.Parent then
-            local a = t + (i - 1) * (math.pi * 2 / n)
-            local pos = r.Position + Vector3.new(math.cos(a) * radius, height + math.sin(t * 2 + i) * 0.5, math.sin(a) * radius)
-            h.AssemblyLinearVelocity = Vector3.zero
-            h.AssemblyAngularVelocity = Vector3.zero
-            h.CFrame = CFrame.new(pos) * CFrame.Angles(0, -a, 0)
-        end
-    end
-end
-
-local function start()
-    release()
-    local char = lp.Character
-    local root = char and char:FindFirstChild("HumanoidRootPart")
-    if not root then status.Text = "❌ No hay personaje"; return false end
-
-    pcall(function() sethiddenproperty(lp, "SimulationRadius", 1e9) end)
-    pcall(function() lp.MaximumSimulationRadius = 1e9 end)
-
-    for _, acc in ipairs(char:GetChildren()) do
-        if acc:IsA("Accessory") then
-            local handle = acc:FindFirstChild("Handle")
-            if handle then
-                -- Guardar el weld original para poder devolverlo
-                local info
-                for _, j in ipairs(handle:GetChildren()) do
-                    if j:IsA("Weld") and j.Part0 and j.Part1 then
-                        info = {Name = j.Name, Part0 = j.Part0, Part1 = j.Part1, C0 = j.C0, C1 = j.C1}
-                        break
-                    end
-                end
-                -- Romper TODA conexión del accesorio con el cuerpo
-                for _, d in ipairs(handle:GetDescendants()) do
-                    if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Constraint") then
-                        d:Destroy()
-                    end
-                end
-                pcall(function() handle:BreakJoints() end)
-
-                handle.Massless = true
-                handle.CanCollide = false
-                handle.CanTouch = false
-                handle.Anchored = false
-                table.insert(items, {handle = handle, weld = info})
-            end
-        end
-    end
-
-    if #items == 0 then
-        status.Text = "❌ No llevas accesorios puestos"
-        return false
-    end
-
-    status.Text = "✅ " .. #items .. " accesorios en órbita"
-    connA = RunService.Stepped:Connect(placeAll)
-    connB = RunService.Heartbeat:Connect(placeAll)
-    return true
-end
-
--- Botones
-local minBtn = mkBtn(frame, "-", UDim2.new(1, -62, 0, 5), UDim2.fromOffset(24, 22))
-local closeBtn = mkBtn(frame, "X", UDim2.new(1, -32, 0, 5), UDim2.fromOffset(24, 22), Color3.fromRGB(170, 50, 50))
-local minimized = false
-minBtn.MouseButton1Click:Connect(function()
-    minimized = not minimized
-    body.Visible = not minimized
-    minBtn.Text = minimized and "+" or "-"
-    frame.Size = minimized and UDim2.fromOffset(260, 32) or UDim2.fromOffset(260, FULL_H)
-end)
-closeBtn.MouseButton1Click:Connect(function()
-    release()
-    gui:Destroy()
-end)
-
-local toggle = mkBtn(body, "AURA: OFF", UDim2.fromOffset(10, 8), UDim2.new(0.5, -15, 0, 34), Color3.fromRGB(170, 50, 50))
-local function setEnabled(v)
-    if v then
-        if not start() then v = false end
-    else
-        release()
-        status.Text = "Detenido. Accesorios devueltos."
-    end
-    enabled = v
-    toggle.Text = enabled and "AURA: ON" or "AURA: OFF"
-    toggle.BackgroundColor3 = enabled and Color3.fromRGB(40, 150, 70) or Color3.fromRGB(170, 50, 50)
-end
-toggle.MouseButton1Click:Connect(function() setEnabled(not enabled) end)
-
-local stopBtn = mkBtn(body, "⏹ STOP", UDim2.new(0.5, 5, 0, 8), UDim2.new(0.5, -15, 0, 34), Color3.fromRGB(200, 120, 20))
-stopBtn.MouseButton1Click:Connect(function() setEnabled(false) end)
-
--- Barra de distancia
-local distLbl = Instance.new("TextLabel", body)
-distLbl.Size = UDim2.new(1, -20, 0, 20)
-distLbl.Position = UDim2.fromOffset(10, 52)
-distLbl.BackgroundTransparency = 1
-distLbl.TextColor3 = Color3.new(1, 1, 1)
-distLbl.Font = Enum.Font.Gotham
-distLbl.TextSize = 13
-distLbl.TextXAlignment = Enum.TextXAlignment.Left
-
-local track = Instance.new("Frame", body)
-track.Size = UDim2.new(1, -30, 0, 10)
-track.Position = UDim2.fromOffset(15, 82)
-track.BackgroundColor3 = Color3.fromRGB(55, 55, 75)
-track.BorderSizePixel = 0
-Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-local fill = Instance.new("Frame", track)
-fill.BackgroundColor3 = Color3.fromRGB(90, 160, 255)
-fill.BorderSizePixel = 0
-Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-local knob = Instance.new("Frame", track)
-knob.Size = UDim2.fromOffset(20, 20)
-knob.AnchorPoint = Vector2.new(0.5, 0.5)
-knob.BackgroundColor3 = Color3.new(1, 1, 1)
-knob.BorderSizePixel = 0
-Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-local function updateSlider()
-    local p = (radius - MIN_R) / (MAX_R - MIN_R)
-    fill.Size = UDim2.new(p, 0, 1, 0)
-    knob.Position = UDim2.new(p, 0, 0.5, 0)
-    distLbl.Text = "Distancia: " .. string.format("%.1f", radius)
-end
-updateSlider()
-
-local sliding = false
-local function setFromX(x)
-    local p = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
-    radius = math.floor((MIN_R + p * (MAX_R - MIN_R)) * 10 + 0.5) / 10
-    updateSlider()
-end
-local function isPress(i)
-    return i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch
-end
-track.InputBegan:Connect(function(i) if isPress(i) then sliding = true; setFromX(i.Position.X) end end)
-knob.InputBegan:Connect(function(i) if isPress(i) then sliding = true end end)
-
-local function control(label, y, get, set, step, min, max)
-    local lbl = Instance.new("TextLabel", body)
-    lbl.Size = UDim2.new(1, -110, 0, 30)
-    lbl.Position = UDim2.fromOffset(10, y)
-    lbl.BackgroundTransparency = 1
-    lbl.TextColor3 = Color3.new(1, 1, 1)
-    lbl.Font = Enum.Font.Gotham
-    lbl.TextSize = 13
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    local function refresh() lbl.Text = label .. ": " .. tostring(get()) end
-    refresh()
-    local minus = mkBtn(body, "-", UDim2.new(1, -90, 0, y), UDim2.fromOffset(36, 30))
-    local plus = mkBtn(body, "+", UDim2.new(1, -48, 0, y), UDim2.fromOffset(36, 30))
-    minus.MouseButton1Click:Connect(function() set(math.clamp(math.round((get() - step) * 10) / 10, min, max)); refresh() end)
-    plus.MouseButton1Click:Connect(function() set(math.clamp(math.round((get() + step) * 10) / 10, min, max)); refresh() end)
-end
-control("Velocidad", 112, function() return speed end, function(v) speed = v end, 0.5, 0.5, 20)
-control("Altura", 150, function() return height end, function(v) height = v end, 0.5, -3, 10)
-
--- Arrastrar menú desde el título
-local dragging, dragStart, startPos
-title.InputBegan:Connect(function(i)
-    if isPress(i) then dragging, dragStart, startPos = true, i.Position, frame.Position end
+-- arrastre
+local arrastrando, inicio, posInicial
+marco.InputBegan:Connect(function(i)
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		arrastrando, inicio, posInicial = true, i.Position, marco.Position
+	end
 end)
 UIS.InputChanged:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch then
-        if sliding then
-            setFromX(i.Position.X)
-        elseif dragging then
-            local d = i.Position - dragStart
-            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-        end
-    end
+	if arrastrando and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+		local d = i.Position - inicio
+		marco.Position = UDim2.new(posInicial.X.Scale, posInicial.X.Offset + d.X, posInicial.Y.Scale, posInicial.Y.Offset + d.Y)
+	end
 end)
 UIS.InputEnded:Connect(function(i)
-    if isPress(i) then dragging = false; sliding = false end
+	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+		arrastrando = false
+	end
 end)
 
--- Si reapareces, se apaga solo
-lp.CharacterAdded:Connect(function()
-    if enabled then
-        task.wait(1)
-        setEnabled(false)
-    end
+-- ================= utilidades =================
+local function hrp()
+	local c = plr.Character
+	return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function animadorSeguro()
+	local c = plr.Character
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if not h then return nil end
+	local a = h:FindFirstChildOfClass("Animator")
+	if not a then
+		a = Instance.new("Animator")
+		a.Parent = h
+	end
+	return a
+end
+
+-- ================= pack =================
+local function recargarAnimate()
+	local c = plr.Character
+	local animate = c and c:FindFirstChild("Animate")
+	if not animate then return false end
+	local copia = animate:Clone()
+	animate:Destroy()
+	copia.Parent = c
+	return true
+end
+
+local function aplicarPack()
+	local c = plr.Character
+	local animate = c and c:FindFirstChild("Animate")
+	if not animate then
+		log("sin Animate")
+		return
+	end
+	for nombre, id in pairs(PACK) do
+		local carpeta = animate:FindFirstChild(nombre)
+		if carpeta then
+			for _, sv in ipairs(carpeta:GetChildren()) do
+				if sv:IsA("StringValue") then
+					if not originales[sv] then
+						originales[sv] = sv.Value
+					end
+					sv.Value = "rbxassetid://" .. id
+				end
+			end
+		end
+	end
+	recargarAnimate()
+	log("pack ON")
+end
+
+local function quitarPack()
+	local c = plr.Character
+	local animate = c and c:FindFirstChild("Animate")
+	for sv, original in pairs(originales) do
+		if sv.Parent then
+			sv.Value = original
+		end
+	end
+	originales = {}
+	if animate then
+		recargarAnimate()
+	end
+	log("pack OFF")
+end
+
+-- ================= emote =================
+local function cargarPunch()
+	local a = animadorSeguro()
+	if not a then
+		log("sin Animator")
+		return
+	end
+
+	if punchAnim then punchAnim:Destroy() end
+	punchAnim = Instance.new("Animation")
+	punchAnim.AnimationId = PUNCH_ID
+	punchAnim.Parent = a
+
+	pcall(function()
+		ContentProvider:PreloadAsync({ punchAnim })
+	end)
+
+	local ok, track = pcall(function()
+		return a:LoadAnimation(punchAnim)
+	end)
+	if not ok or not track then
+		log("emote no carga")
+		return
+	end
+
+	track.Priority = Enum.AnimationPriority.Action4
+	track.Looped = false
+
+	local t = 0
+	while track.Length == 0 and t < 5 do
+		task.wait(0.1)
+		t = t + 0.1
+	end
+
+	if track.Length == 0 then
+		log("asset bloqueado")
+		punchTrack = nil
+		return
+	end
+
+	punchTrack = track
+	log("listo")
+end
+
+local function golpear()
+	if enCooldown or not punchTrack then return end
+	enCooldown = true
+	task.delay(1.8, function() enCooldown = false end)
+
+	punchTrack:Play(0.08, 1, 1.3)
+	task.delay(1.4, function()
+		if punchTrack and punchTrack.IsPlaying then
+			punchTrack:Stop(0.15)
+		end
+	end)
+end
+
+-- ================= detección =================
+local function revisarCerca()
+	local h = hrp()
+	if not h then return end
+	local pos = h.Position
+	for _, otro in ipairs(Players:GetPlayers()) do
+		if otro ~= plr then
+			local oc = otro.Character
+			local oh = oc and oc:FindFirstChild("HumanoidRootPart")
+			if oh and oc:FindFirstChildOfClass("Humanoid") and (oh.Position - pos).Magnitude <= RADIO then
+				golpear()
+				return
+			end
+		end
+	end
+end
+
+local function conectarTouch()
+	local h = hrp()
+	if not h then return end
+	h.Touched:Connect(function(parte)
+		if not activo then return end
+		local modelo = parte:FindFirstAncestorOfClass("Model")
+		if not modelo or modelo == plr.Character then return end
+		if not Players:GetPlayerFromCharacter(modelo) then return end
+		golpear()
+	end)
+end
+
+-- ================= respawn =================
+plr.CharacterAdded:Connect(function(c)
+	task.wait(0.7)
+	cargarPunch()
+	conectarTouch()
+	if fighter then
+		task.wait(0.5)
+		aplicarPack()
+	end
 end)
+
+-- ================= toggles =================
+local function cambiarFling()
+	activo = not activo
+	botonFling.Text = activo and "ON" or "OFF"
+	if not activo and punchTrack and punchTrack.IsPlaying then
+		punchTrack:Stop(0.2)
+	end
+end
+
+local function cambiarFighter()
+	fighter = not fighter
+	botonFighter.Text = fighter and "FIGHTER: ON" or "FIGHTER: OFF"
+	if fighter then
+		aplicarPack()
+	else
+		quitarPack()
+	end
+end
+
+botonFling.MouseButton1Click:Connect(cambiarFling)
+botonFighter.MouseButton1Click:Connect(cambiarFighter)
+UIS.InputBegan:Connect(function(i, gp)
+	if gp then return end
+	if i.KeyCode == Enum.KeyCode.F then cambiarFling() end
+	if i.KeyCode == Enum.KeyCode.G then cambiarFighter() end
+end)
+
+-- ================= loop =================
+task.spawn(function()
+	while task.wait() do
+		if activo then
+			contador = contador + 1
+			if contador % 3 == 0 then
+				revisarCerca()
+			end
+
+			local h = hrp()
+			if h then
+				local v = h.AssemblyLinearVelocity
+				h.AssemblyLinearVelocity = v * POTENCIA + Vector3.new(0, 10000, 0)
+				RunService.RenderStepped:Wait()
+				h = hrp()
+				if h then
+					h.AssemblyLinearVelocity = v
+					RunService.Stepped:Wait()
+					h = hrp()
+					if h then h.AssemblyLinearVelocity = v + Vector3.new(0, 0.1, 0) end
+				end
+			end
+		end
+	end
+end)
+
+if humanoid and plr.Character and plr.Character:FindFirstChildOfClass("Humanoid") then
+	local h = plr.Character:FindFirstChildOfClass("Humanoid")
+	if h.RigType ~= Enum.HumanoidRigType.R15 then
+		log("aviso: R6")
+	end
+end
+
+cargarPunch()
+conectarTouch()
